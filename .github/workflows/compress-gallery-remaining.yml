@@ -1,0 +1,79 @@
+name: Compress Remaining Galleries
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'maintenance/run-compression-remaining.txt'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: remaining-gallery-compression
+  cancel-in-progress: false
+
+jobs:
+  compress:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Pillow
+        run: pip install pillow
+      - name: Compress remaining galleries and retain separate reports
+        env:
+          MAX_DIM: '1800'
+          JPEG_QUALITY: '80'
+          MIN_BYTES: '409600'
+        run: |
+          set -euo pipefail
+          for batch in "Batch 8" "Batch 5" "Individual"; do
+            BATCH_FILTER="$batch" python maintenance/compress_gallery_images.py
+            cp maintenance/compression_last_run.csv "maintenance/compression-${batch// /-}.csv"
+          done
+          python - <<'PY'
+          import csv
+          from pathlib import Path
+          from PIL import Image
+          paths = set()
+          with open('maintenance/gallery_images_manifest.csv', newline='', encoding='utf-8') as f:
+              for row in csv.DictReader(f):
+                  if row['Exists'] == 'Yes':
+                      p = Path(row['Image Path'])
+                      if not p.is_file():
+                          raise RuntimeError(f'Missing referenced file: {p}')
+                      paths.add(p)
+          for name in ('Batch-8', 'Batch-5', 'Individual'):
+              with open(f'maintenance/compression-{name}.csv', newline='', encoding='utf-8') as f:
+                  for row in csv.DictReader(f):
+                      if row['Status'].startswith('error'):
+                          raise RuntimeError(str(row))
+                      if row['Status'] == 'compressed':
+                          with Image.open(row['Image Path']) as img:
+                              img.verify()
+          for p in Path('.').rglob('*.jpg.tmp'):
+              if p.is_file():
+                  raise RuntimeError(f'Unexpected temporary file: {p}')
+          print(f'All {len(paths)} referenced image paths exist.')
+          print(f'Active image size: {sum(p.stat().st_size for p in paths)/1048576:.2f} MiB')
+          PY
+      - name: Commit compressed images and reports
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Compress remaining active gallery images"
+            git pull --rebase origin main
+            git push
+          fi
