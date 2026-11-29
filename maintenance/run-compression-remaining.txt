@@ -1,0 +1,1 @@
+Compress Batch 8, Batch 5 and Individual galleries in one run with approved settings; validate paths and images before committing.
