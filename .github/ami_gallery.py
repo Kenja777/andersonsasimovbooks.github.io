@@ -1,17 +1,57 @@
+"""Prepare a new photo folder before building its HTML gallery.
+Install Pillow and pillow-heif, then run python .github/ami_gallery.py FOLDER.
+Keep originals. Review optimized/ at full size for text legibility.
+Aim for a 150–200 KB average, allowing larger detail photos.
+"""
 from pathlib import Path
-import subprocess, io, re
-from PIL import Image, ImageChops, ImageStat
-files=[Path(x) for x in subprocess.check_output(['git','ls-files','-z']).decode().split('\0') if x]
-assert not any(p.suffix.lower() in ('.doc','.docx','.heic') for p in files)
-for p in files:
-    if p.name.endswith('.converted.jpg'):
-        orig=p.with_name(p.name.replace('.converted.jpg','.jpg'))
-        with Image.open(orig) as a, Image.open(p) as b:
-            err=max(ImageStat.Stat(ImageChops.difference(a.convert('RGB').resize((64,64)),b.convert('RGB').resize((64,64)))).rms)
-        print('AMI comparison',p,err)
-        if err<6 and not any(p.name.encode() in h.read_bytes() for h in files if h.suffix.lower() in ('.html','.csv','.js','.md','.txt','.json')):
-            p.unlink()
-imgs=[p for p in files if p.suffix.lower() in ('.jpg','.jpeg') and p.exists()]
-for p in imgs:
-    with Image.open(p) as im: im.load()
-print('AMI SUMMARY',len(imgs),sum(p.stat().st_size for p in imgs),sum(p.stat().st_size>400000 for p in imgs),sum(p.stat().st_size for p in files if p.exists() and '.github' not in p.parts))
+from PIL import Image, ImageOps
+import io, tempfile, re
+import pillow_heif
+pillow_heif.register_heif_opener()
+import sys
+root=Path(sys.argv[1]).resolve()
+assert root.is_dir()
+dest=root/'optimized'
+dest.mkdir(exist_ok=False)
+files=[p for p in root.iterdir() if p.is_file()]
+photos=[p for p in files if p.suffix.lower() in ('.jpg','.jpeg','.heic')]
+
+before=sum(p.stat().st_size for p in photos)
+
+total=changed=0
+for p in photos:
+    out=dest/p.with_suffix('.jpg').name
+    if out.exists(): out=dest/(p.name+'.jpg')
+    assert not out.exists()
+    size=p.stat().st_size
+    heic=p.suffix.lower()=='.heic'
+    if not heic and size<=215000:
+        out.write_bytes(p.read_bytes())
+        total+=size
+        continue
+    with tempfile.TemporaryDirectory() as tmp:
+        src=p
+        with Image.open(src) as im:
+            pic=ImageOps.exif_transpose(im).convert('RGB')
+    detail=bool(re.search('copyright|signature|isbn|title.page|publication',p.name,re.I))
+    target=270000 if detail else 185000
+    best=None
+    for edge in ([2400,2100,1800] if detail else [2100,1800,1600]):
+        frame=pic.copy()
+        frame.thumbnail((edge,edge),Image.Resampling.LANCZOS)
+        for q in (88,83,78,73):
+            buf=io.BytesIO()
+            frame.save(buf,'JPEG',quality=q,optimize=True)
+            best=buf.getvalue()
+            if len(best)<=target: break
+        if len(best)<=target: break
+    if heic or len(best)<size:
+        with Image.open(io.BytesIO(best)) as check:
+            check.load()
+            assert check.size==frame.size
+        out.write_bytes(best)
+        changed+=1
+    else:
+        out.write_bytes(p.read_bytes())
+    total+=out.stat().st_size
+print('Photo count, original bytes, optimized bytes, changes:',len(photos),before,total,changed)
