@@ -17,4 +17,4 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -u
           git add -A
-          git diff --cached --quiet || (git commit -m 'Optimize gallery photos and convert HEIC' && git push)
+          git diff --cached --quiet || (git commit -m 'Omit unlinked duplicate conversions after comparison' && git push)
