@@ -1,0 +1,22 @@
+name: AMI gallery maintenance
+on:
+  push:
+    branches: [ami-photo-cleanup-20261213, main]
+    paths: ['**.[jJ][pP][gG]', '**.[jJ][pP][eE][gG]', '**.[hH][eE][iI][cC]', '.github/workflows/ami-gallery.yml']
+permissions:
+  contents: write
+jobs:
+  optimize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          test -f .github/ami_gallery.py || exit 0
+          sudo apt-get update -qq
+          sudo apt-get install -y libheif-examples python3-pil
+          /usr/bin/python3 .github/ami_gallery.py
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -u
+          git add -- '*.jpg'
+          git diff --cached --quiet || (git commit -m 'Optimize gallery photos and convert HEIC' && git push)
