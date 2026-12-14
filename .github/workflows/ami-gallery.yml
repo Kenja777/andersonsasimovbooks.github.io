@@ -9,11 +9,10 @@ jobs:
   optimize:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libheif-examples python3-pil
-          /usr/bin/python3 .github/ami_gallery.py
+          python -m pip install pillow-heif Pillow
+          python -u .github/ami_gallery.py
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -u
